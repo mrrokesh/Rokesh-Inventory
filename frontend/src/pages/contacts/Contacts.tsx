@@ -8,6 +8,7 @@ import { Attachments, History } from '@/components/Attachments';
 import { BackLink, Badge, Checkbox, ErrorBox, Field, FormRow, Input, PageHead, Select, Spinner, Tabs, Textarea, confirmDialog, useAction, useApi } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 import { CustomFieldInputs, CustomFieldValues } from '@/components/CustomFields';
+import { StatementEmailModal } from '@/components/Comms';
 
 const cfgOf = (type) => (type === 'customer'
   ? { type, path: '/customers', api: '/customers', title: 'Customers', one: 'Customer', perm: 'customers' }
@@ -311,6 +312,7 @@ export function ContactDetail({ type }: any) {
   const toast = useToast();
   const [, run] = useAction(toast);
   const [tab, setTab] = useState('overview');
+  const [statement, setStatement] = useState(false);
   const { data: d, error, reload } = useApi(`${c.api}/${id}`);
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!d) return <div className="page"><Spinner /></div>;
@@ -340,9 +342,11 @@ export function ContactDetail({ type }: any) {
             {can('payments_made', 'create') && <Link className="btn" to={`/payments-made/new?contact=${d.id}`}>Record payment</Link>}
           </>
         )}
+        <button type="button" className="btn" onClick={() => setStatement(true)}>Email statement</button>
         {can(c.perm, 'edit') && <button type="button" className="btn" onClick={toggle}>Mark {d.status === 'active' ? 'inactive' : 'active'}</button>}
         {can(c.perm, 'delete') && <button type="button" className="btn danger" onClick={remove}>Delete</button>}
       </PageHead>
+      {statement && <StatementEmailModal contactId={d.id} onClose={() => setStatement(false)} />}
       <Tabs tabs={[['overview', 'Overview'], ['transactions', 'Transactions'], ['history', 'History']]} active={tab} onChange={setTab} />
       {tab === 'overview' && (
         <div className="grid-2" style={{ gridTemplateColumns: 'minmax(0,2fr) minmax(0,3fr)' }}>

@@ -7,21 +7,23 @@ import { Checkbox, ErrorBox, Field, Input, Modal, Textarea, confirmDialog, useAc
 import { useToast } from '@/components/Toast';
 
 /** Email a document to the customer/vendor. */
-export function EmailModal({ entityType, entityId, onClose, onSent }: any) {
+export function EmailModal({ entityType, entityId, onClose, onSent, title = 'Send by email', options = null }: any) {
   const toast = useToast();
   const { user } = useAuth();
   const [busy, run] = useAction(toast);
   const [f, setF] = useState(null);
   const [error, setError] = useState(null);
+  const optKey = JSON.stringify(options || {});
   useEffect(() => {
-    api.get(`/email/compose/${entityType}/${entityId}`).then((d) => setF({ to: d.to, cc: '', subject: d.subject, message: d.message, configured: d.configured })).catch(setError);
-  }, [entityType, entityId]);
+    const q = options ? `?${new URLSearchParams(options).toString()}` : '';
+    api.get(`/email/compose/${entityType}/${entityId}${q}`).then((d) => setF({ to: d.to, cc: '', subject: d.subject, message: d.message, configured: d.configured })).catch(setError);
+  }, [entityType, entityId, optKey]);
   const send = async () => {
-    const ok = await run(() => api.post('/email/send', { entity_type: entityType, entity_id: entityId, to: f.to, cc: f.cc, subject: f.subject, message: f.message }), `Email sent to ${f.to}`);
+    const ok = await run(() => api.post('/email/send', { entity_type: entityType, entity_id: entityId, options, to: f.to, cc: f.cc, subject: f.subject, message: f.message }), `Email sent to ${f.to}`);
     if (ok) { onSent?.(); onClose(); }
   };
   return (
-    <Modal wide title="Send by email" onClose={onClose}
+    <Modal wide title={title} onClose={onClose}
       footer={f?.configured ? <><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={busy || !f.to} onClick={send}>{busy ? 'Sending…' : 'Send'}</button></> : <button type="button" className="btn" onClick={onClose}>Close</button>}>
       <ErrorBox error={error} />
       {!f && !error && 'Loading…'}
@@ -36,7 +38,7 @@ export function EmailModal({ entityType, entityId, onClose, onSent }: any) {
           <Field label="To" hint="Separate several addresses with commas"><Input value={f.to} onChange={(v) => setF({ ...f, to: v })} autoFocus /></Field>
           <Field label="Cc"><Input value={f.cc} onChange={(v) => setF({ ...f, cc: v })} /></Field>
           <Field label="Subject"><Input value={f.subject} onChange={(v) => setF({ ...f, subject: v })} /></Field>
-          <Field label="Message" hint="The document's details (items, totals, tax) are added below your message automatically."><Textarea rows={7} value={f.message} onChange={(v) => setF({ ...f, message: v })} /></Field>
+          <Field label="Message" hint="The details (amounts, items or transactions) are added below your message automatically."><Textarea rows={7} value={f.message} onChange={(v) => setF({ ...f, message: v })} /></Field>
         </div>
       )}
     </Modal>
@@ -84,5 +86,23 @@ export function Comments({ entityType, entityId, portal }: any) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Email an account statement: choose the period, then review the email. */
+export function StatementEmailModal({ contactId, onClose }: any) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [period, setPeriod] = useState({ from: `${today.slice(0, 4)}-01-01`, to: today });
+  const [ready, setReady] = useState(false);
+  if (ready) return <EmailModal entityType="statement" entityId={contactId} options={period} title="Email statement" onClose={onClose} />;
+  return (
+    <Modal title="Email statement" onClose={onClose}
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!period.from || !period.to || period.from > period.to} onClick={() => setReady(true)}>Continue</button></>}>
+      <div className="grid-2">
+        <Field label="From"><Input type="date" value={period.from} onChange={(v) => setPeriod({ ...period, from: v })} /></Field>
+        <Field label="To"><Input type="date" value={period.to} onChange={(v) => setPeriod({ ...period, to: v })} /></Field>
+      </div>
+      <p className="small muted">The statement lists every invoice, payment and credit in this period, with the opening balance and the balance due.</p>
+    </Modal>
   );
 }

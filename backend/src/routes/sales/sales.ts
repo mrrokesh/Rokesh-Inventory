@@ -9,6 +9,7 @@ import { stockIn, stockOut, reverseSource, commit, ctxOf } from '../../lib/stock
 import { fetchDoc, refreshPayable, refreshCredit } from '../../lib/documents.js';
 import { trackingFor } from '../../lib/tracking.js';
 import { createDocRouter } from '../documents/docRouter.js';
+import { sendAutoEmail } from '../../lib/emailExtras.js';
 
 const EPS = 0.0005;
 
@@ -207,10 +208,12 @@ packages.delete('/:id', can('packages', 'delete'), async (req, res) => {
 
 // Ship a package: creates the shipment and removes stock.
 packages.post('/:id/ship', can('packages', 'create'), async (req, res) => {
+  let shipmentId = null;
   const result = await tx(async (client) => {
-    await shipPackage(client, req, Number(req.params.id), req.body || {});
+    shipmentId = (await shipPackage(client, req, Number(req.params.id), req.body || {})).id;
     return fetchPackage(client, req.orgId, Number(req.params.id));
   });
+  sendAutoEmail(req.orgId, 'shipment_updates', 'shipment', shipmentId);
   res.status(201).json(result);
 });
 
@@ -304,8 +307,11 @@ shipments.put('/:id', can('packages', 'edit'), async (req, res) => {
     );
     await client.query('UPDATE packages SET status = $2 WHERE id = $1', [sh.package_id, status === 'delivered' ? 'delivered' : 'shipped']);
     if (status !== sh.status) await audit(client, req, 'update', 'shipment', sh.id, `Shipment ${sh.number} marked ${status.replace('_', ' ')}`);
-    return updated;
+    return { ...updated, _status_changed: status !== sh.status && status === 'delivered' };
   });
+  // Tell the customer when the order is delivered, when switched on.
+  if (result._status_changed) sendAutoEmail(req.orgId, 'shipment_updates', 'shipment', result.id);
+  delete result._status_changed;
   res.json(result);
 });
 

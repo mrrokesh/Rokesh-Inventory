@@ -15,6 +15,19 @@ To send from your own address instead (recommended once you are set up), connect
 4. Enter the **From name** (your company name) and **From email**.
 5. Press **Save**, then **Send test** to check it arrives (look in spam too).
 
+**More emails, like Zoho Inventory:**
+
+| Email | Send it by hand | Automatic (Settings → Email → Automatic emails) |
+|---|---|---|
+| Payment thank-you (receipt) to a customer | Payment received → **Email receipt** | When you record a customer payment |
+| Payment advice to a vendor | Payment made → **Email payment advice** | When you record a payment to a vendor |
+| Account statement | Customer or vendor → **Email statement**, then choose the period | — |
+| Overdue payment reminder | Invoice → **Send reminder** (shown while money is due) | On the days after the due date you choose, for example 1, 7, 15, 30 |
+| Shipment notification with tracking | Shipment → **Email customer** | When an order ships, and when it is marked delivered |
+| Low-stock alert to administrators | Settings → Email → **Send low-stock email now** | Once a day, when items reach their reorder level |
+
+Automatic emails are off until an administrator turns them on. Each reminder goes at most once a day per invoice. Change the wording of any of them in **Settings → Email templates**; every email is listed under **Settings → Email → Recently sent**.
+
 **Sending a document:** open it and press **Email**. The customer's email, a subject and a friendly message are filled in — edit if you like and press **Send**. The items, totals and tax are added below your message automatically, plus a *Pay online* or *View in portal* button when available. Every email is listed in **Settings → Email → Recently sent**.
 
 **Your own wording:** go to **Settings → Email templates** to set the subject and message used for each kind of document. Press **Edit**, change the text and **Save**. Placeholders in double braces are replaced with the document’s details when you press **Email**: `{{contact_name}}`, `{{number}}`, `{{total}}`, `{{balance}}`, `{{due_date}}`, `{{date}}`, `{{reference}}`, `{{org_name}}`, `{{document}}`. **Reset to default** brings back the built-in wording. Only administrators can change templates.

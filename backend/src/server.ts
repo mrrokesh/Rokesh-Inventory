@@ -37,6 +37,7 @@ import { modulesRouter, recordsRouter, webTabsRouter, webFormsRouter } from './r
 import publicFormRoutes from './routes/modules/publicForms.js';
 import { startWorkflowWorkers } from './lib/workflows.js';
 import { startReportScheduler } from './routes/reports/reportSchedules.js';
+import { startEmailAutomation } from './lib/emailExtras.js';
 import portalRoutes, { portalAdmin, vendorPortalAdmin } from './routes/platform/portal.js';
 import platformRoutes from './routes/platform/platform.js';
 import { handleRazorpayWebhook, startIntegrationScheduler } from './lib/integrations.js';
@@ -164,6 +165,7 @@ migrate()
     startWebhookWorker();
     startWorkflowWorkers();
     startReportScheduler();
+    startEmailAutomation();
     startIntegrationScheduler();
     startBillingEnforcer();
   })

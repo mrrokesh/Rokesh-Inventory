@@ -76,6 +76,7 @@ export function EmailSettings() {
           <button type="button" className="btn" disabled={busy} onClick={test}>Send test</button>
         </div></div>
       )}
+      <AutomaticEmails />
       <div className="card">
         <div className="card-head"><h3>Recently sent</h3></div>
         <table className="table compact"><tbody>
@@ -338,5 +339,63 @@ export function Developer() {
         </Modal>
       )}
     </>
+  );
+}
+
+/** Settings → Email → Automatic emails: which customer/vendor/staff emails go out without anyone pressing Send. */
+function AutomaticEmails() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [busy, run] = useAction(toast);
+  const { data, reload } = useApi('/email/automation');
+  const [f, setF] = useState(null);
+  useEffect(() => { if (data) setF({ ...data, reminder_days: (data.reminder_days || []).join(', ') }); }, [data]);
+  if (!f) return null;
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  const save = async () => {
+    const days = String(f.reminder_days).split(/[,\s]+/).filter(Boolean).map(Number);
+    if (await run(() => api.put('/email/automation', { ...f, reminder_days: days }), 'Automatic emails saved')) reload();
+  };
+  const lowStockNow = async () => {
+    const r = await run(() => api.post('/email/automation/low-stock-now', {}));
+    if (r) toast(r.items ? `Low-stock email sent for ${r.items} item${r.items === 1 ? '' : 's'}` : 'No items are at or below their reorder level, so nothing was sent.');
+  };
+  const disabled = !user.is_admin;
+  return (
+    <div className="card mb">
+      <div className="card-head"><h3>Automatic emails</h3></div>
+      <div className="card-body stack">
+        <p className="muted small" style={{ margin: 0 }}>
+          These go out without anyone pressing Send. You can also send each one by hand from the payment, shipment, invoice or contact page.
+          Change the wording in <Link to="/settings/email-templates">Email templates</Link>.
+        </p>
+        <Checkbox checked={f.payment_receipt} disabled={disabled} onChange={set('payment_receipt')}>
+          <span><b>Payment thank-you</b> — email the customer a receipt when you record a payment from them</span>
+        </Checkbox>
+        <Checkbox checked={f.payment_advice} disabled={disabled} onChange={set('payment_advice')}>
+          <span><b>Payment advice</b> — tell the vendor when you record a payment to them, with the bills it covers</span>
+        </Checkbox>
+        <Checkbox checked={f.shipment_updates} disabled={disabled} onChange={set('shipment_updates')}>
+          <span><b>Shipment updates</b> — email the customer when an order is shipped (with tracking) and when it is delivered</span>
+        </Checkbox>
+        <Checkbox checked={f.reminders} disabled={disabled} onChange={set('reminders')}>
+          <span><b>Overdue payment reminders</b> — remind customers about unpaid invoices after the due date</span>
+        </Checkbox>
+        {f.reminders && (
+          <div style={{ marginLeft: 28, maxWidth: 360 }}>
+            <Field label="Days after the due date" hint="Separate with commas, for example 1, 7, 15, 30"><Input value={f.reminder_days} disabled={disabled} onChange={set('reminder_days')} /></Field>
+          </div>
+        )}
+        <Checkbox checked={f.low_stock} disabled={disabled} onChange={set('low_stock')}>
+          <span><b>Low-stock alert</b> — once a day, email administrators the items at or below their reorder level</span>
+        </Checkbox>
+        {user.is_admin && (
+          <div className="row">
+            <button type="button" className="btn primary" disabled={busy} onClick={save}>Save</button>
+            <button type="button" className="btn" disabled={busy} onClick={lowStockNow}>Send low-stock email now</button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

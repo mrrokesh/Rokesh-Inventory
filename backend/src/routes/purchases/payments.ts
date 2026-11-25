@@ -7,6 +7,7 @@ import { resolveCurrency } from '../../lib/currency.js';
 import { str, num, id, date, oneOf, today, listParams, round2 } from '../../lib/validate.js';
 import { peekNumber, takeNumber } from '../../lib/numbering.js';
 import { getContact, refreshPayable } from '../../lib/documents.js';
+import { sendAutoEmail } from '../../lib/emailExtras.js';
 
 export const PAYMENT_MODES = ['cash', 'bank_transfer', 'upi', 'cheque', 'card', 'online_gateway', 'other'];
 
@@ -120,6 +121,8 @@ export function paymentsRouter(kind) {
       await audit(client, req, 'create', cfg.table, pay.id, `${cfg.label} ${number} of ${v.amount} recorded`);
       return fetchPayment(client, req.orgId, pay.id);
     });
+    // Thank-you receipt to the customer / payment advice to the vendor, when switched on.
+    sendAutoEmail(req.orgId, received ? 'payment_receipt' : 'payment_advice', received ? 'payment_received' : 'payment_made', result.id);
     res.status(201).json(result);
   });
 

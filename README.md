@@ -223,6 +223,9 @@ The same guides are built into the app under **Help & Guides**, and the **?** bu
 - Team announcements (Settings → Announcements) and operational notifications (bell: low stock, packing, overdue, tasks)
 - Email: a built-in sender (Rokesh Cloud Notifications) works out of the box; each organization can switch to its own SMTP account (Settings → Email)
 - Email codes (OTP): sign in without a password, confirm the email address at sign-up, and reset a forgotten password; welcome and password-changed emails
+- Customer and vendor emails like Zoho Inventory: payment thank-you receipts, payment advice to vendors, account
+  statements, overdue payment reminders (by hand or automatically after chosen days), shipment notifications with
+  tracking, and a daily low-stock alert to administrators (Settings → Email → Automatic emails; wording in Email templates)
 - Passkeys: sign in with fingerprint, face or device lock (WebAuthn), added per device under My Profile
 - Sign in with Google (set `GOOGLE_CLIENT_ID`); new Google users go straight to sign-up with their email already confirmed
 - GST: CGST/SGST vs IGST by place of supply, HSN on documents, GSTR-1 (B2B, B2CL, B2CS, CDNR, HSN) and GSTR-3B reports

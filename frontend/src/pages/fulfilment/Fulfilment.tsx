@@ -9,6 +9,7 @@ import { Badge, ErrorBox, Field, Input, Modal, PageHead, Select, Spinner, Textar
 import { useToast } from '@/components/Toast';
 import Icon from '@/components/Icon';
 import { ShipModal } from '@/pages/docs/Modals';
+import { EmailModal } from '@/components/Comms';
 
 // ================================================================ packages
 export function PackagesList() {
@@ -144,6 +145,7 @@ export function ShipmentDetail() {
   const toast = useToast();
   const [, run] = useAction(toast);
   const [edit, setEdit] = useState(false);
+  const [emailing, setEmailing] = useState(false);
   const [hk, setHk] = useState(0);
   const { data: s, error, reload } = useApi(`/shipments/${id}`);
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
@@ -161,9 +163,11 @@ export function ShipmentDetail() {
         {can('packages', 'edit') && s.status === 'shipped' && <button type="button" className="btn" onClick={() => quick('in_transit')}>Mark in transit</button>}
         {can('packages', 'edit') && ['shipped', 'in_transit'].includes(s.status) && <button type="button" className="btn primary" onClick={() => quick('delivered')}>Mark delivered</button>}
         {can('packages', 'edit') && <button type="button" className="btn" onClick={() => setEdit(true)}>Edit</button>}
+        <button type="button" className="btn" onClick={() => setEmailing(true)}>Email customer</button>
         <button type="button" className="btn" onClick={() => window.print()}>Print</button>
         {can('packages', 'delete') && <button type="button" className="btn danger" onClick={remove}>Delete</button>}
       </PageHead>
+      {emailing && <EmailModal entityType="shipment" entityId={s.id} title="Email shipment update" onClose={() => setEmailing(false)} />}
       <div className="card mb"><div className="card-body grid-2">
         <dl className="kv">
           <dt>Customer</dt><dd><Link to={`/customers/${s.contact_id}`}>{s.contact_name}</Link></dd>

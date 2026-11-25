@@ -9,6 +9,7 @@ import { ContactPicker } from '@/components/Pickers';
 import { Attachments, History } from '@/components/Attachments';
 import { BackLink, ErrorBox, Field, Input, PageHead, Select, Spinner, Textarea, confirmDialog, useAction, useApi } from '@/components/ui';
 import { useToast } from '@/components/Toast';
+import { EmailModal } from '@/components/Comms';
 
 const cfgOf = (kind) => (kind === 'received'
   ? { kind, api: '/payments-received', path: '/payments-received', title: 'Payments Received', one: 'Payment Received', perm: 'payments_received', entity: 'payments_received',
@@ -198,6 +199,7 @@ export function PaymentDetail({ kind }: any) {
   const toast = useToast();
   const { organization: org } = useLookups('organization');
   const [, run] = useAction(toast);
+  const [emailing, setEmailing] = useState(false);
   const { data: p, error } = useApi(`${c.api}/${id}`);
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!p) return <div className="page"><Spinner /></div>;
@@ -210,9 +212,12 @@ export function PaymentDetail({ kind }: any) {
     <div className="page narrow">
       <PageHead title={`Payment ${p.number}`} crumb={<Link to={c.path}>{c.title}</Link>}>
         {can(c.perm, 'edit') && <Link className="btn" to={`${c.path}/${p.id}/edit`}>Edit</Link>}
+        <button type="button" className="btn" onClick={() => setEmailing(true)}>{kind === 'received' ? 'Email receipt' : 'Email payment advice'}</button>
         <button type="button" className="btn" onClick={() => window.print()}>Print receipt</button>
         {can(c.perm, 'delete') && <button type="button" className="btn danger" onClick={remove}>Delete</button>}
       </PageHead>
+      {emailing && <EmailModal entityType={kind === 'received' ? 'payment_received' : 'payment_made'} entityId={p.id}
+        title={kind === 'received' ? 'Email payment receipt' : 'Email payment advice'} onClose={() => setEmailing(false)} />}
       <div className="doc-paper mb">
         <div className="row" style={{ alignItems: 'flex-start' }}>
           <div>

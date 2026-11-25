@@ -7,6 +7,7 @@ import { str, int, bool, email as emailV } from '../../lib/validate.js';
 import { fetchDoc } from '../../lib/documents.js';
 import { encrypt, mask } from '../../lib/secrets.js';
 import { appUrl, builtinMail, emailLayout, esc, isEmailConfigured, logEmail, sendMail, smtpSettings } from '../../lib/mailer.js';
+import { AUTO_DEFAULTS, EXTRA_EMAILS, EXTRA_PLACEHOLDERS, autoSettings, buildExtraEmail, defaultExtraTemplate, deliverExtra, sendLowStockDigest } from '../../lib/emailExtras.js';
 import { taxBreakdown } from '../../lib/gst.js';
 import { hasPermission } from '../../lib/permissions.js';
 import { DEFAULT_TEMPLATE, documentTemplate } from '../../lib/templates.js';
@@ -169,17 +170,21 @@ r.get('/templates', async (req, res) => {
   const { rows } = await query('SELECT doc_type, subject, body, updated_at FROM email_templates WHERE org_id = $1', [req.orgId]);
   const saved = Object.fromEntries(rows.map((x) => [x.doc_type, x]));
   res.json({
-    placeholders: EMAIL_PLACEHOLDERS,
-    templates: Object.entries(EMAILABLE).map(([key, c]: any) => ({ doc_type: key, label: c.label, customised: !!saved[key], ...defaultEmailTemplate(key), ...(saved[key] || {}) })),
+    placeholders: [...EMAIL_PLACEHOLDERS, ...EXTRA_PLACEHOLDERS],
+    templates: [
+      ...Object.entries(EMAILABLE).map(([key, c]: any) => ({ doc_type: key, label: c.label, customised: !!saved[key], ...defaultEmailTemplate(key), ...(saved[key] || {}) })),
+      ...Object.entries(EXTRA_EMAILS).map(([key, c]: any) => ({ doc_type: key, label: c.label, customised: !!saved[key], ...defaultExtraTemplate(key), ...(saved[key] || {}) })),
+    ],
   });
 });
 
 r.put('/templates/:docType', requireAdmin, async (req, res) => {
   const dt = String(req.params.docType);
-  if (!EMAILABLE[dt]) throw badRequest('Unknown document type');
+  if (!EMAILABLE[dt] && !EXTRA_EMAILS[dt]) throw badRequest('Unknown document type');
+  const label = (EMAILABLE[dt] || EXTRA_EMAILS[dt]).label;
   if (req.body?.reset) {
     await query('DELETE FROM email_templates WHERE org_id = $1 AND doc_type = $2', [req.orgId, dt]);
-    return res.json({ doc_type: dt, ...defaultEmailTemplate(dt), customised: false });
+    return res.json({ doc_type: dt, ...(EMAILABLE[dt] ? defaultEmailTemplate(dt) : defaultExtraTemplate(dt)), customised: false });
   }
   const subject = str(req.body?.subject, { field: 'Subject', required: true, max: 200 });
   const body = str(req.body?.body, { field: 'Message', required: true, max: 5000 });
@@ -188,11 +193,17 @@ r.put('/templates/:docType', requireAdmin, async (req, res) => {
      ON CONFLICT (org_id, doc_type) DO UPDATE SET subject = EXCLUDED.subject, body = EXCLUDED.body, updated_at = now()`,
     [req.orgId, dt, subject, body],
   );
-  await audit({ query }, req, 'update', 'email_template', null, `Email template for ${EMAILABLE[dt].label} updated`);
+  await audit({ query }, req, 'update', 'email_template', null, `Email template for ${label} updated`);
   res.json({ doc_type: dt, subject, body, customised: true });
 });
 
 r.get('/compose/:entityType/:id', async (req, res) => {
+  const kind = String(req.params.entityType);
+  if (EXTRA_EMAILS[kind]) {
+    checkExtraAccess(req, kind);
+    const built = await buildExtraEmail(req.orgId, kind, Number(req.params.id), req.query);
+    return res.json({ configured: await isEmailConfigured(req.orgId), to: built.to, subject: built.subject, message: built.message, label: built.cfg.label });
+  }
   const { cfg, doc, org, contact } = await buildDocEmail(req, req.params.entityType, Number(req.params.id));
   const configured = await isEmailConfigured(req.orgId);
   const { rows: [tpl] } = await query('SELECT subject, body FROM email_templates WHERE org_id = $1 AND doc_type = $2', [req.orgId, String(req.params.entityType)]);
@@ -209,6 +220,18 @@ r.post('/send', async (req, res) => {
   const b = req.body || {};
   const entityType = str(b.entity_type, { field: 'Document type', required: true });
   const entityId = Number(b.entity_id);
+  if (EXTRA_EMAILS[entityType]) {
+    checkExtraAccess(req, entityType);
+    const built = await buildExtraEmail(req.orgId, entityType, entityId, b.options || {});
+    const to = String(b.to || '').split(/[,;\s]+/).filter(Boolean).map((e) => emailV(e, { field: 'To' }));
+    if (!to.length) throw badRequest('Enter at least one recipient');
+    const cc = String(b.cc || '').split(/[,;\s]+/).filter(Boolean).map((e) => emailV(e, { field: 'Cc' }));
+    const subject = str(b.subject, { field: 'Subject', required: true, max: 200 });
+    const message = str(b.message, { field: 'Message', max: 5000 }) || '';
+    await deliverExtra(req.orgId, entityType, entityId, built, { to, cc, subject, message, userId: req.user.id });
+    await audit({ query }, req, 'update', entityType, entityId, `${built.cfg.label} emailed to ${to.join(', ')}`);
+    return res.json({ ok: true });
+  }
   const { cfg, doc, org, button, extras } = await buildDocEmail(req, entityType, entityId);
   const to = String(b.to || '').split(/[,;\s]+/).filter(Boolean).map((e) => emailV(e, { field: 'To' }));
   if (!to.length) throw badRequest('Enter at least one recipient');
@@ -225,6 +248,38 @@ r.post('/send', async (req, res) => {
   }
   await audit({ query }, req, 'update', entityType, entityId, `${cfg.label} ${doc.number} emailed to ${to.join(', ')}`);
   res.json({ ok: true });
+});
+
+function checkExtraAccess(req, kind) {
+  const cfg = EXTRA_EMAILS[kind];
+  // A statement can be for a customer or a vendor; either permission will do.
+  const ok = kind === 'statement'
+    ? hasPermission(req.user, 'customers', 'view') || hasPermission(req.user, 'vendors', 'view')
+    : hasPermission(req.user, cfg.module, 'view');
+  if (!ok) throw badRequest('You do not have access to this record');
+}
+
+// ------------------------------------------------------------------ automatic emails (Settings → Email)
+r.get('/automation', can('settings', 'view'), async (req, res) => {
+  res.json(await autoSettings(req.orgId));
+});
+
+r.put('/automation', requireAdmin, async (req, res) => {
+  const b = req.body || {};
+  const next: any = {};
+  for (const k of Object.keys(AUTO_DEFAULTS)) if (k !== 'reminder_days') next[k] = b[k] === true;
+  const days = (Array.isArray(b.reminder_days) ? b.reminder_days : String(b.reminder_days || '').split(/[,\s]+/))
+    .map((d) => Math.round(Number(d))).filter((d) => d > 0 && d <= 365) as number[];
+  next.reminder_days = [...new Set(days)].sort((a: number, c: number) => a - c).slice(0, 8);
+  if (next.reminders && !next.reminder_days.length) throw badRequest('Enter at least one day for overdue reminders, for example 1, 7, 15');
+  await query('UPDATE organizations SET email_auto = $2 WHERE id = $1', [req.orgId, JSON.stringify(next)]);
+  await audit({ query }, req, 'update', 'settings', null, 'Automatic email settings updated');
+  res.json(next);
+});
+
+r.post('/automation/low-stock-now', requireAdmin, async (req, res) => {
+  const count = await sendLowStockDigest(req.orgId);
+  res.json({ items: count });
 });
 
 r.get('/log', async (req, res) => {
