@@ -75,7 +75,8 @@ async function sendBuiltin(orgId, b, { to, cc, subject, html, text, replyTo, att
       signal: AbortSignal.timeout(30000),
     });
   } catch (err) {
-    throw badRequest(`Could not reach the email service: ${err.message}`);
+    console.error(`Email service unreachable (${b.url}/v1/send):`, err?.cause?.code || err?.cause?.message || err?.message);
+    throw badRequest(`Could not reach the email service: ${err?.cause?.code || err.message}`);
   }
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok) throw badRequest(`The email service rejected the message: ${data?.error?.message || `HTTP ${res.status}`}`);

@@ -20,7 +20,8 @@ async function call(path: string, body: any) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(20000),
     });
-  } catch {
+  } catch (err) {
+    console.error(`Email service unreachable (${b.url}${path}):`, err?.cause?.code || err?.cause?.message || err?.message);
     throw new HttpError(503, 'Could not reach the email service. Please try again in a minute.');
   }
   const data: any = await res.json().catch(() => ({}));
