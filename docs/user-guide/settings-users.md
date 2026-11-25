@@ -70,6 +70,17 @@ If the link is lost, press **New link**.
 
 On the sign-in page, choose **Email code**, enter your email and press **Email me a code**. A 6-digit code arrives in a few seconds (check spam too). Type it in and press **Verify and sign in**. Codes expire after 5 minutes; **Resend code** sends a new one after 30 seconds.
 
+### Sign in with fingerprint, face or device lock (passkeys)
+
+Sign in once with your password, then go to **My profile → Fingerprint, face or device lock** and press **Add a passkey on this device**. Your phone or computer asks for your fingerprint, face, PIN or screen lock. Next time, press **Sign in with fingerprint, face or device lock** on the sign-in page: no email or password needed.
+
+- Add a passkey on each device you use (phone, laptop). Remove one there if a device is lost.
+- Your fingerprint or face never leaves the device; the app only stores a public key.
+
+### Sign in with Google
+
+Press **Continue with Google** on the sign-in page and choose your Google account. It works when your Google email is the same as the email on your account here. On the sign-up page, Google fills in and confirms your email, so you don't need an email code.
+
 ### Someone forgot their password
 
 They can reset it themselves: on the sign-in page, press **Forgot password?**, enter their email, then type the 6-digit code from the email and choose a new password. They are signed in straight away and get an email confirming the change.

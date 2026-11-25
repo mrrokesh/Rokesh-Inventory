@@ -14,7 +14,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "tsx": "^4.23.15",
+    "@simplewebauthn/server": "^14.1.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
@@ -22,7 +22,8 @@
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.1",
     "nodemailer": "^6.10.1",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

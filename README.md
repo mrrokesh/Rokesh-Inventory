@@ -143,6 +143,9 @@ it builds the frontend and the Node API serves both the website and `/api` from 
    - `ROKESH_NOTIFY_API_KEY` (secret), an API key from [Rokesh Cloud Notifications](https://notifications.rokeshcloud.com).
      It turns on the built-in email sender and email codes (OTP) for sign-in, sign-up and password reset.
      Optional: `ROKESH_NOTIFY_FROM_EMAIL` (default `noreply@notifications.rokeshcloud.com`, must be on a verified domain)
+   - `GOOGLE_CLIENT_ID` (optional), a Google OAuth client ID of type *Web application* whose **Authorized JavaScript
+     origins** include the site address. It turns on "Continue with Google".
+   - Passkeys work only on the addresses listed in `APP_URL` / `CORS_ORIGIN`, over https (or localhost).
 5. Deploy. On the Free plan auto-deploy is off, so press **Deploy** (or ask Claude to deploy) after each push.
 
 Uploaded files (logos, attachments) are stored on the container disk and are lost when it is rebuilt.
@@ -220,6 +223,8 @@ The same guides are built into the app under **Help & Guides**, and the **?** bu
 - Team announcements (Settings → Announcements) and operational notifications (bell: low stock, packing, overdue, tasks)
 - Email: a built-in sender (Rokesh Cloud Notifications) works out of the box; each organization can switch to its own SMTP account (Settings → Email)
 - Email codes (OTP): sign in without a password, confirm the email address at sign-up, and reset a forgotten password; welcome and password-changed emails
+- Passkeys: sign in with fingerprint, face or device lock (WebAuthn), added per device under My Profile
+- Sign in with Google (set `GOOGLE_CLIENT_ID`); new Google users go straight to sign-up with their email already confirmed
 - GST: CGST/SGST vs IGST by place of supply, HSN on documents, GSTR-1 (B2B, B2CL, B2CS, CDNR, HSN) and GSTR-3B reports
 - Integrations (Settings → Integrations): Razorpay payment links with automatic payment recording, Shiprocket booking +
   tracking, Shopify order import + stock sync; API keys and signed outbound webhooks for anything else

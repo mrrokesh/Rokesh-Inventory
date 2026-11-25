@@ -11,6 +11,7 @@ import { orgAccessMessage } from '../../lib/plans.js';
 import { mergeFeatures } from '../../lib/orgFeatures.js';
 import { appUrl, builtinMail, emailLayout, sendMail } from '../../lib/mailer.js';
 import { otpEnabled, sendOtp, verifyOtp } from '../../lib/otp.js';
+import { passkeyRoutes, readChallenge } from './passkeys.js';
 
 const r = Router();
 
@@ -76,11 +77,29 @@ async function sessionPayload(userId, extra: Record<string, unknown> = {}) {
   return { ...row, email_configured: row.email_configured || !!builtinMail(), org_features: mergeFeatures(row.org_features), ...extra };
 }
 
+/** Issue a session for a user identified by a passkey or Google, with the same checks as password sign-in. */
+async function finishSignIn(userId, res) {
+  const { rows: [u] } = await query(
+    `SELECT u.id, u.status, o.status AS org_status, o.trial_ends_at FROM users u JOIN organizations o ON o.id = u.org_id WHERE u.id = $1`,
+    [userId],
+  );
+  if (!u) throw new HttpError(401, 'Account not found');
+  if (u.status !== 'active') throw new HttpError(403, 'Your account is inactive. Contact your administrator.');
+  const blocked = orgAccessMessage({ status: u.org_status, trial_ends_at: u.trial_ends_at });
+  if (blocked) throw new HttpError(403, blocked);
+  await query('UPDATE users SET last_login_at = now() WHERE id = $1', [u.id]);
+  const session = await sessionPayload(u.id);
+  return res.json({ token: signToken(session), user: session });
+}
+
+r.use(passkeyRoutes(finishSignIn));
+
 r.get('/signup-status', (_req, res) => {
   res.json({
     mode: config.signupMode,
     open: config.signupMode === 'open',
     otp: otpEnabled(),
+    google_client_id: process.env.GOOGLE_CLIENT_ID || null,
   });
 });
 
@@ -157,8 +176,10 @@ r.post('/signup', async (req, res) => {
   const name = str(b.name, { field: 'Your name', required: true, max: 120 });
   const mail = email(b.email, { required: true });
   const pass = password(b.password);
-  // With email codes available, the address must be confirmed before the organization is created.
-  if (otpEnabled()) {
+  // The address must be confirmed before the organization is created: by Google, or by an emailed code.
+  const google = b.google_token ? readChallenge(b.google_token, 'google-signup') : null;
+  if (b.google_token && (!google || google.sub !== mail)) throw badRequest('Your Google sign-in expired. Press "Continue with Google" again.');
+  if (!google && otpEnabled()) {
     if (!b.code) throw badRequest('Enter the code we emailed you to confirm your email address.');
     if (!(await verifyOtp(mail, 'signup', b.code))) throw badRequest(BAD_CODE);
   }
@@ -177,8 +198,8 @@ r.post('/signup', async (req, res) => {
     );
     const adminRoleId = await setupOrganization(client, org.id, { address: { state: b.state || '', country: b.country || 'India' } });
     const { rows: [user] } = await client.query(
-      'INSERT INTO users (org_id, role_id, name, email, password_hash) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [org.id, adminRoleId, name, mail, hash],
+      'INSERT INTO users (org_id, role_id, name, email, password_hash, google_sub) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+      [org.id, adminRoleId, name, mail, hash, google?.gsub || null],
     );
     await audit(client, { orgId: org.id, user: { id: user.id } }, 'create', 'organization', org.id, `Organization ${orgName} created`);
     return user.id;

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { migrate } from './migrate.js';
 import { authenticate } from './middleware/auth.js';
-import { errorHandler, notFound } from './lib/errors.js';
+import { HttpError, errorHandler, notFound } from './lib/errors.js';
 import { publicDir } from './lib/upload.js';
 import authRoutes from './routes/auth/auth.js';
 import settingsRoutes from './routes/settings/settings.js';
@@ -53,7 +53,7 @@ app.use(cors({
     if (config.corsOrigin.includes('*') || config.corsOrigin.includes(origin) || /\.vercel\.app$/i.test(origin)) {
       return cb(null, true);
     }
-    cb(new Error('Not allowed by CORS'));
+    cb(new HttpError(403, 'Requests from this website are not allowed'));
   },
   credentials: false,
 }));

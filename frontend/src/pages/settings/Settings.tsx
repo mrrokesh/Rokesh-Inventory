@@ -661,6 +661,78 @@ export function Profile() {
           <div><button type="button" className="btn primary" disabled={busy || !pw.current_password || pw.new_password.length < 8} onClick={savePw}>Change password</button></div>
         </div></div>
       </div>
+      <Passkeys />
     </div>
   );
+}
+
+/** Passkeys: sign in with this device's fingerprint, face, PIN or screen lock instead of a password. */
+function Passkeys() {
+  const toast = useToast();
+  const [busy, run] = useAction(toast);
+  const { data, reload } = useApi('/auth/passkeys');
+  const [adding, setAdding] = useState(null);   // { password, label } while the add form is open
+  const supported = typeof window !== 'undefined' && !!window.PublicKeyCredential;
+  const add = async () => {
+    const ok = await run(async () => {
+      const { startRegistration } = await import('@simplewebauthn/browser');
+      const { options, token } = await api.post('/auth/passkeys/options', { password: adding.password });
+      let response;
+      try {
+        response = await startRegistration({ optionsJSON: options });
+      } catch (err) {
+        if (err?.name === 'InvalidStateError') throw new Error('This device already has a passkey for your account.');
+        if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') throw new Error('Passkey setup was cancelled.');
+        throw err;
+      }
+      return api.post('/auth/passkeys/verify', { token, response, label: adding.label });
+    }, 'Passkey added. Next time, sign in with your fingerprint, face or device lock.');
+    if (ok) { setAdding(null); reload(); }
+  };
+  const remove = async (k) => {
+    if (!(await confirmDialog({ message: `Remove the passkey "${k.label}"? You can add it again later.`, danger: true, confirmText: 'Remove' }))) return;
+    if (await run(() => api.del(`/auth/passkeys/${encodeURIComponent(k.id)}`), 'Passkey removed')) reload();
+  };
+  return (
+    <div className="card mt"><div className="card-head"><h3>Fingerprint, face or device lock</h3></div><div className="card-body stack">
+      <p className="muted small" style={{ margin: 0 }}>
+        Add a passkey to sign in without typing your password. It uses this device's fingerprint, face, PIN or screen lock; your fingerprint never leaves the device.
+      </p>
+      {!supported && <div className="info-box">This browser does not support passkeys. Try Chrome, Edge or Safari on a recent device.</div>}
+      {data?.length > 0 && (
+        <div className="table-wrap"><table className="table compact">
+          <thead><tr><th>Device</th><th>Added</th><th>Last used</th><th /></tr></thead>
+          <tbody>{data.map((k) => (
+            <tr key={k.id}>
+              <td className="bold">{k.label}</td><td>{dateTime(k.created_at)}</td><td>{k.last_used_at ? dateTime(k.last_used_at) : 'Never'}</td>
+              <td className="right"><button type="button" className="btn sm danger" disabled={busy} onClick={() => remove(k)}>Remove</button></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {supported && !adding && <div><button type="button" className="btn primary" onClick={() => setAdding({ password: '', label: guessDevice() })}>Add a passkey on this device</button></div>}
+      {adding && (
+        <div className="stack">
+          <div className="grid-2">
+            <Field label="Name for this device"><Input value={adding.label} maxLength={60} onChange={(v) => setAdding({ ...adding, label: v })} /></Field>
+            <Field label="Current password" hint="Leave empty if you have never set a password"><Input type="password" autoComplete="current-password" value={adding.password} onChange={(v) => setAdding({ ...adding, password: v })} /></Field>
+          </div>
+          <div className="row">
+            <button type="button" className="btn primary" disabled={busy} onClick={add}>{busy ? 'Follow the prompt on your device…' : 'Continue'}</button>
+            <button type="button" className="btn" onClick={() => setAdding(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </div></div>
+  );
+}
+
+function guessDevice() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua)) return 'iPad';
+  if (/Android/.test(ua)) return 'Android phone';
+  if (/Mac/.test(ua)) return 'Mac';
+  if (/Windows/.test(ua)) return 'Windows PC';
+  return 'This device';
 }

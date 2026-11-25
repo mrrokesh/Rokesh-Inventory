@@ -1,10 +1,11 @@
 ﻿import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api/client';
 import { useAuth } from '@/auth';
 import { INDIAN_STATES } from '@/lib/format';
 import { APP_NAME, APP_TAGLINE, LOGO_SRC } from '@/config/brand';
 import { ErrorBox, Field, Input, Select, Spinner } from '@/components/ui';
+import { QuickSignIn } from '@/components/QuickSignIn';
 
 function AuthShell({ title, subtitle, children }: any) {
   return (
@@ -65,11 +66,11 @@ export function Login() {
   const [f, setF] = useState({ email: '', password: '', code: '' });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState({ open: false, otp: false });
+  const [status, setStatus] = useState({ open: false, otp: false, google: null });
   const [mode, setMode] = useState('password');      // 'password' | 'code'
   const [sent, setSent] = useState('');              // message after a code was emailed
   useEffect(() => {
-    api.get('/auth/signup-status').then((r) => setStatus({ open: !!r.open, otp: !!r.otp })).catch(() => {});
+    api.get('/auth/signup-status').then((r) => setStatus({ open: !!r.open, otp: !!r.otp, google: r.google_client_id || null })).catch(() => {});
   }, []);
   const switchMode = (m) => { setMode(m); setSent(''); setError(null); setF((x) => ({ ...x, password: '', code: '' })); };
   const submit = async (e) => {
@@ -109,6 +110,7 @@ export function Login() {
         <button className="btn primary" disabled={busy}>
           {busy ? 'Please wait…' : mode === 'password' ? 'Sign in' : sent ? 'Verify and sign in' : 'Email me a code'}
         </button>
+        <QuickSignIn googleClientId={status.google} onError={setError} />
         {status.otp && <div className="small center"><Link to="/forgot-password">Forgot password?</Link></div>}
         {status.open && <div className="small muted center">New here? <Link to="/signup">Create an organization</Link></div>}
         <div className="small muted center"><Link to="/pricing">Pricing</Link> · <Link to="/support">Support</Link></div>
@@ -166,17 +168,23 @@ export function Signup() {
   const [otp, setOtp] = useState(false);
   const [sent, setSent] = useState('');
   const [code, setCode] = useState('');
+  const [googleId, setGoogleId] = useState(null);
+  // Arriving from "Continue with Google" with a new email: the address is already confirmed by Google.
+  const google = (useLocation().state as any)?.google || null;
+  useEffect(() => {
+    if (google) setF((x) => ({ ...x, email: google.email, name: x.name || google.name || '' }));
+  }, [google]);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   useEffect(() => {
-    api.get('/auth/signup-status').then((r) => { setAllowed(!!r.open); setOtp(!!r.otp); }).catch(() => setAllowed(false));
+    api.get('/auth/signup-status').then((r) => { setAllowed(!!r.open); setOtp(!!r.otp); setGoogleId(r.google_client_id || null); }).catch(() => setAllowed(false));
   }, []);
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
       // With email codes on, the first press emails a code; the second creates the organization.
-      if (otp && !sent) { setSent(await requestCode(f.email, 'signup')); return; }
-      startSession(await api.post('/auth/signup', { ...f, code }));
+      if (otp && !google && !sent) { setSent(await requestCode(f.email, 'signup')); return; }
+      startSession(await api.post('/auth/signup', { ...f, code, google_token: google?.google_token }));
       navigate('/');
     } catch (err) { setError(err); } finally { setBusy(false); }
   };
@@ -204,7 +212,7 @@ export function Signup() {
           <Field label="Time zone"><Input value={f.timezone} onChange={set('timezone')} /></Field>
         </div>
         <Field label="Your name" required><Input required value={f.name} onChange={set('name')} /></Field>
-        <Field label="Email" required><Input type="email" required autoComplete="email" value={f.email} disabled={!!sent} onChange={set('email')} /></Field>
+        <Field label="Email" required hint={google ? 'Confirmed by Google' : undefined}><Input type="email" required autoComplete="email" value={f.email} disabled={!!sent || !!google} onChange={set('email')} /></Field>
         <Field label="Password" required hint="At least 8 characters"><Input type="password" required minLength={8} autoComplete="new-password" value={f.password} onChange={set('password')} /></Field>
         {sent && (
           <>
@@ -217,8 +225,9 @@ export function Signup() {
           </>
         )}
         <button className="btn primary" disabled={busy}>
-          {busy ? 'Please wait…' : otp && !sent ? 'Continue — verify email' : 'Create organization'}
+          {busy ? 'Please wait…' : otp && !google && !sent ? 'Continue — verify email' : 'Create organization'}
         </button>
+        {!google && <QuickSignIn googleClientId={googleId} passkey={false} googleText="signup_with" onError={setError} />}
         <div className="small muted center">Already have an account? <Link to="/login">Sign in</Link></div>
       </form>
     </AuthShell>
