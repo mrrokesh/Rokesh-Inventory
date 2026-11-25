@@ -147,6 +147,14 @@ it builds the frontend and the Node API serves both the website and `/api` from 
      origins** include the site address. It turns on "Continue with Google".
    - Passkeys work only on the addresses listed in `APP_URL` / `CORS_ORIGIN`, over https (or localhost).
 5. Deploy. On the Free plan auto-deploy is off, so press **Deploy** (or ask Claude to deploy) after each push.
+6. Custom domain (optional): add it to the service in Rokesh Cloud, then at your domain registrar create a
+   `CNAME` record pointing to `<service-id>.host.rokeshcloud.com`. Add the new address to `APP_URL` / `CORS_ORIGIN`
+   and to the Google client's **Authorized JavaScript origins**.
+
+If sign-in codes or emails fail with "Could not reach the email service", the service cannot reach
+`notifications.rokeshcloud.com` from inside Rokesh Cloud. The server log shows `Email service unreachable (...)`
+with the network error. Allow that outbound connection, or set `ROKESH_NOTIFY_API_URL` to an address the
+container can reach.
 
 Uploaded files (logos, attachments) are stored on the container disk and are lost when it is rebuilt.
 
@@ -169,6 +177,8 @@ Frontend goes to [Vercel](https://vercel.com), API to [Render](https://render.co
   - `PLATFORM_ADMIN_EMAIL` / `PLATFORM_ADMIN_PASSWORD` — create the first Super Admin (use a strong password; change after first login via Platform → Admins)
   - `SUPPORT_EMAIL` — shown on pricing, support and billing pages
   - `PLATFORM_RAZORPAY_KEY_ID` / `PLATFORM_RAZORPAY_KEY_SECRET` / `PLATFORM_RAZORPAY_WEBHOOK_SECRET` — optional; your Razorpay account for charging client subscriptions (webhook: `{APP_URL}/api/hooks/platform-razorpay`)
+  - `ROKESH_NOTIFY_API_KEY` (secret) and optional `ROKESH_NOTIFY_FROM_EMAIL` — built-in email sender and email codes (OTP), as above
+  - `GOOGLE_CLIENT_ID` — optional; "Continue with Google" (add the Vercel URL to the client's Authorized JavaScript origins)
   - `NODE_ENV=production`
   - Render sets `PORT` for you
 
