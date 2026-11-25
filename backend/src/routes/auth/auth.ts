@@ -9,6 +9,8 @@ import { audit } from '../../lib/audit.js';
 import { config } from '../../config.js';
 import { orgAccessMessage } from '../../lib/plans.js';
 import { mergeFeatures } from '../../lib/orgFeatures.js';
+import { appUrl, builtinMail, emailLayout, sendMail } from '../../lib/mailer.js';
+import { otpEnabled, sendOtp, verifyOtp } from '../../lib/otp.js';
 
 const r = Router();
 
@@ -33,6 +35,28 @@ function recordFailure(key) {
   else f.count += 1;
 }
 
+// At most 5 code emails per address (and 20 per IP) per 15 minutes.
+const codeRequests = new Map();
+function checkCodeRequests(key, max) {
+  const now = Date.now();
+  const f = codeRequests.get(key);
+  if (!f || now - f.first > 15 * 60 * 1000) { codeRequests.set(key, { count: 1, first: now }); return; }
+  if (f.count >= max) throw new HttpError(429, 'Too many codes requested. Try again in 15 minutes.');
+  f.count += 1;
+}
+
+/** Best-effort notification email to one user; never blocks or fails the request. */
+function notifyUser(orgId, to, subject, title, intro, button?) {
+  query('SELECT name FROM organizations WHERE id = $1', [orgId])
+    .then(({ rows: [org] }) => sendMail(orgId, { to, subject, html: emailLayout({ orgName: org?.name || 'Rokesh Inventory', title, intro, button }) }))
+    .catch((err) => console.error('Notification email failed:', err.message));
+}
+
+const USER_BY_EMAIL = `SELECT u.id, u.org_id, u.name, u.email, u.status, o.status AS org_status, o.trial_ends_at
+  FROM users u JOIN organizations o ON o.id = u.org_id WHERE lower(u.email) = $1`;
+const PURPOSES = { login: 'login', signup: 'signup', reset: 'password_reset' };
+const BAD_CODE = 'The code is wrong or has expired. Request a new code.';
+
 async function sessionPayload(userId, extra: Record<string, unknown> = {}) {
   const { rows } = await query(
     `SELECT u.id, u.name, u.email, u.org_id, r.id AS role_id, r.name AS role_name, r.is_admin, r.permissions,
@@ -49,14 +73,79 @@ async function sessionPayload(userId, extra: Record<string, unknown> = {}) {
   );
   if (!rows[0]) return null;
   const row = rows[0];
-  return { ...row, org_features: mergeFeatures(row.org_features), ...extra };
+  return { ...row, email_configured: row.email_configured || !!builtinMail(), org_features: mergeFeatures(row.org_features), ...extra };
 }
 
 r.get('/signup-status', (_req, res) => {
   res.json({
     mode: config.signupMode,
     open: config.signupMode === 'open',
+    otp: otpEnabled(),
   });
+});
+
+// Email a one-time code. purpose: login (sign in without a password), signup (confirm the email
+// before creating an organization) or reset (forgotten password).
+r.post('/otp/request', async (req, res) => {
+  if (!otpEnabled()) throw badRequest('Email codes are not available on this server.');
+  const mail = email(req.body?.email, { required: true });
+  const purpose = PURPOSES[String(req.body?.purpose || '')];
+  if (!purpose) throw badRequest('Unknown code type');
+  checkCodeRequests(`ip:${req.ip}`, 20);
+  checkCodeRequests(mail, 5);
+  const { rows: [user] } = await query(USER_BY_EMAIL, [mail]);
+  if (purpose === 'signup') {
+    if (config.signupMode !== 'open') throw new HttpError(403, 'Public signup is disabled. Contact us to get an account.');
+    if (user) throw badRequest('An account with this email already exists. Sign in instead.');
+    await sendOtp(mail, 'signup');
+    return res.json({ sent: true, message: `We sent a 6-digit code to ${mail}.` });
+  }
+  if (user && user.status === 'active' && !orgAccessMessage({ status: user.org_status, trial_ends_at: user.trial_ends_at })) {
+    await sendOtp(mail, purpose);
+  }
+  // Same answer whether or not the account exists, so this form cannot be used to find accounts.
+  res.json({ sent: true, message: `If ${mail} has an account, we sent it a 6-digit code.` });
+});
+
+// Sign in with an emailed code instead of a password.
+r.post('/login/otp', async (req, res) => {
+  const mail = email(req.body?.email, { required: true });
+  checkThrottle(mail);
+  if (!(await verifyOtp(mail, 'login', req.body?.code))) {
+    recordFailure(mail);
+    throw new HttpError(401, BAD_CODE);
+  }
+  const { rows: [user] } = await query(USER_BY_EMAIL, [mail]);
+  if (!user) throw new HttpError(401, BAD_CODE);
+  if (user.status !== 'active') throw new HttpError(403, 'Your account is inactive. Contact your administrator.');
+  const blocked = orgAccessMessage({ status: user.org_status, trial_ends_at: user.trial_ends_at });
+  if (blocked) throw new HttpError(403, blocked);
+  failures.delete(mail);
+  await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
+  const session = await sessionPayload(user.id);
+  res.json({ token: signToken(session), user: session });
+});
+
+// Forgotten password: set a new one with the emailed code, then sign in.
+r.post('/password/reset', async (req, res) => {
+  const mail = email(req.body?.email, { required: true });
+  const pass = password(req.body?.password);
+  checkThrottle(mail);
+  if (!(await verifyOtp(mail, 'password_reset', req.body?.code))) {
+    recordFailure(mail);
+    throw new HttpError(401, BAD_CODE);
+  }
+  const { rows: [user] } = await query(USER_BY_EMAIL, [mail]);
+  if (!user || user.status !== 'active') throw new HttpError(401, BAD_CODE);
+  const blocked = orgAccessMessage({ status: user.org_status, trial_ends_at: user.trial_ends_at });
+  if (blocked) throw new HttpError(403, blocked);
+  await query('UPDATE users SET password_hash = $2, invite_token = NULL, last_login_at = now() WHERE id = $1', [user.id, await bcrypt.hash(pass, 12)]);
+  await audit({ query }, { orgId: user.org_id, user: { id: user.id } }, 'update', 'user', user.id, 'Password reset with an email code');
+  failures.delete(mail);
+  notifyUser(user.org_id, user.email, 'Your password was changed', 'Your password was changed',
+    `Hi ${user.name},\n\nThe password for ${user.email} was just reset with a code sent to this address.\nIf this was not you, reset your password again right away and tell your administrator.`);
+  const session = await sessionPayload(user.id);
+  res.json({ token: signToken(session), user: session });
 });
 
 r.post('/signup', async (req, res) => {
@@ -68,6 +157,11 @@ r.post('/signup', async (req, res) => {
   const name = str(b.name, { field: 'Your name', required: true, max: 120 });
   const mail = email(b.email, { required: true });
   const pass = password(b.password);
+  // With email codes available, the address must be confirmed before the organization is created.
+  if (otpEnabled()) {
+    if (!b.code) throw badRequest('Enter the code we emailed you to confirm your email address.');
+    if (!(await verifyOtp(mail, 'signup', b.code))) throw badRequest(BAD_CODE);
+  }
   const hash = await bcrypt.hash(pass, 12);
   const trialEnds = new Date(Date.now() + config.trialDays * 86400000);
   const userId = await tx(async (client) => {
@@ -90,6 +184,9 @@ r.post('/signup', async (req, res) => {
     return user.id;
   });
   const session = await sessionPayload(userId);
+  notifyUser(session.org_id, mail, 'Welcome to Rokesh Inventory', `Welcome, ${name}!`,
+    `Your organization ${orgName} is ready. Your free trial runs until ${trialEnds.toDateString()}.\n\nNext: add your warehouses, items and customers, then create your first sales order.`,
+    { label: 'Open Rokesh Inventory', url: appUrl() });
   res.status(201).json({ token: signToken(session), user: session });
 });
 
@@ -162,6 +259,7 @@ r.get('/public-info', (_req, res) => {
     app_name: 'Rokesh Inventory',
     support_email: config.supportEmail,
     signup_open: config.signupMode === 'open',
+    otp: otpEnabled(),
   });
 });
 
@@ -197,6 +295,9 @@ r.post('/change-password', authenticate, async (req, res) => {
   }
   const hash = await bcrypt.hash(password(req.body?.new_password), 12);
   await query('UPDATE users SET password_hash = $2 WHERE id = $1', [req.user.id, hash]);
+  const { rows: [me] } = await query('SELECT org_id, name, email FROM users WHERE id = $1', [req.user.id]);
+  notifyUser(me.org_id, me.email, 'Your password was changed', 'Your password was changed',
+    `Hi ${me.name},\n\nThe password for ${me.email} was just changed from your profile.\nIf this was not you, use "Forgot password?" on the sign-in page right away.`);
   res.json({ ok: true });
 });
 

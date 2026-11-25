@@ -32,31 +32,125 @@ function AuthShell({ title, subtitle, children }: any) {
   );
 }
 
+/** Ask the server to email a 6-digit code. Returns the message to show. */
+async function requestCode(emailAddr, purpose) {
+  const r = await api.post('/auth/otp/request', { email: emailAddr, purpose });
+  return r.message;
+}
+
+/** Six-digit code box: numbers only, autofills from the SMS/email suggestion on phones. */
+function CodeInput({ value, onChange }: any) {
+  return (
+    <Input value={value} onChange={(v) => onChange(String(v).replace(/\D/g, '').slice(0, 6))} inputMode="numeric"
+      autoComplete="one-time-code" placeholder="6-digit code" required minLength={6} maxLength={6} autoFocus />
+  );
+}
+
+/** "Resend code" with a 30-second wait, matching the email service's cooldown. */
+function ResendCode({ onResend }: any) {
+  const [wait, setWait] = useState(30);
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+  return wait > 0
+    ? <span className="small faint">Resend code in {wait}s</span>
+    : <button type="button" className="btn link small" onClick={async () => { setWait(30); await onResend(); }}>Resend code</button>;
+}
+
 export function Login() {
   const { startSession } = useAuth();
   const navigate = useNavigate();
-  const [f, setF] = useState({ email: '', password: '' });
+  const [f, setF] = useState({ email: '', password: '', code: '' });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [signupOpen, setSignupOpen] = useState(false);
+  const [status, setStatus] = useState({ open: false, otp: false });
+  const [mode, setMode] = useState('password');      // 'password' | 'code'
+  const [sent, setSent] = useState('');              // message after a code was emailed
   useEffect(() => {
-    api.get('/auth/signup-status').then((r) => setSignupOpen(!!r.open)).catch(() => setSignupOpen(false));
+    api.get('/auth/signup-status').then((r) => setStatus({ open: !!r.open, otp: !!r.otp })).catch(() => {});
   }, []);
+  const switchMode = (m) => { setMode(m); setSent(''); setError(null); setF((x) => ({ ...x, password: '', code: '' })); };
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setError(null);
-    try { startSession(await api.post('/auth/login', f)); navigate('/'); } catch (err) { setError(err); } finally { setBusy(false); }
+    try {
+      if (mode === 'password') startSession(await api.post('/auth/login', { email: f.email, password: f.password }));
+      else if (!sent) { setSent(await requestCode(f.email, 'login')); return; }
+      else startSession(await api.post('/auth/login/otp', { email: f.email, code: f.code }));
+      navigate('/');
+    } catch (err) { setError(err); } finally { setBusy(false); }
   };
   return (
     <AuthShell title="Sign in" subtitle="Sign in to access Rokesh Inventory">
       <form className="stack" onSubmit={submit}>
         <ErrorBox error={error} />
-        <Field label="Email"><Input type="email" autoComplete="email" required value={f.email} onChange={(v) => setF({ ...f, email: v })} autoFocus /></Field>
-        <Field label="Password"><Input type="password" autoComplete="current-password" required value={f.password} onChange={(v) => setF({ ...f, password: v })} /></Field>
-        <button className="btn primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        {signupOpen && <div className="small muted center">New here? <Link to="/signup">Create an organization</Link></div>}
+        {status.otp && (
+          <div className="segmented" role="tablist" aria-label="Sign-in method">
+            <button type="button" role="tab" aria-selected={mode === 'password'} className={mode === 'password' ? 'active' : ''} onClick={() => switchMode('password')}>Password</button>
+            <button type="button" role="tab" aria-selected={mode === 'code'} className={mode === 'code' ? 'active' : ''} onClick={() => switchMode('code')}>Email code</button>
+          </div>
+        )}
+        <Field label="Email"><Input type="email" autoComplete="email" required value={f.email} disabled={!!sent} onChange={(v) => setF({ ...f, email: v })} autoFocus /></Field>
+        {mode === 'password' && (
+          <Field label="Password"><Input type="password" autoComplete="current-password" required value={f.password} onChange={(v) => setF({ ...f, password: v })} /></Field>
+        )}
+        {mode === 'code' && sent && (
+          <>
+            <div className="info-box small">{sent}</div>
+            <Field label="Code from the email"><CodeInput value={f.code} onChange={(v) => setF({ ...f, code: v })} /></Field>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <button type="button" className="btn link small" onClick={() => { setSent(''); setF({ ...f, code: '' }); }}>Use a different email</button>
+              <ResendCode onResend={async () => { try { setSent(await requestCode(f.email, 'login')); } catch (err) { setError(err); } }} />
+            </div>
+          </>
+        )}
+        <button className="btn primary" disabled={busy}>
+          {busy ? 'Please wait…' : mode === 'password' ? 'Sign in' : sent ? 'Verify and sign in' : 'Email me a code'}
+        </button>
+        {status.otp && <div className="small center"><Link to="/forgot-password">Forgot password?</Link></div>}
+        {status.open && <div className="small muted center">New here? <Link to="/signup">Create an organization</Link></div>}
         <div className="small muted center"><Link to="/pricing">Pricing</Link> · <Link to="/support">Support</Link></div>
-        <div className="small faint center">Forgot your password? Ask your administrator for a password reset link (Settings → Users).</div>
+        {!status.otp && <div className="small faint center">Forgot your password? Ask your administrator for a password reset link (Settings → Users).</div>}
+      </form>
+    </AuthShell>
+  );
+}
+
+export function ForgotPassword() {
+  const { startSession } = useAuth();
+  const navigate = useNavigate();
+  const [f, setF] = useState({ email: '', code: '', password: '' });
+  const [sent, setSent] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      if (!sent) { setSent(await requestCode(f.email, 'reset')); return; }
+      startSession(await api.post('/auth/password/reset', f));
+      navigate('/');
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  };
+  return (
+    <AuthShell title="Reset your password" subtitle={sent ? 'Enter the code from the email and choose a new password.' : 'We will email you a 6-digit code.'}>
+      <form className="stack" onSubmit={submit}>
+        <ErrorBox error={error} />
+        <Field label="Email"><Input type="email" autoComplete="email" required value={f.email} disabled={!!sent} onChange={(v) => setF({ ...f, email: v })} autoFocus={!sent} /></Field>
+        {sent && (
+          <>
+            <div className="info-box small">{sent}</div>
+            <Field label="Code from the email"><CodeInput value={f.code} onChange={(v) => setF({ ...f, code: v })} /></Field>
+            <Field label="New password" hint="At least 8 characters"><Input type="password" required minLength={8} autoComplete="new-password" value={f.password} onChange={(v) => setF({ ...f, password: v })} /></Field>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <ResendCode onResend={async () => { try { setSent(await requestCode(f.email, 'reset')); } catch (err) { setError(err); } }} />
+            </div>
+          </>
+        )}
+        <button className="btn primary" disabled={busy}>{busy ? 'Please wait…' : sent ? 'Save password and sign in' : 'Email me a code'}</button>
+        <div className="small muted center"><Link to="/login">Back to sign in</Link></div>
       </form>
     </AuthShell>
   );
@@ -69,14 +163,22 @@ export function Signup() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [allowed, setAllowed] = useState(null);
+  const [otp, setOtp] = useState(false);
+  const [sent, setSent] = useState('');
+  const [code, setCode] = useState('');
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   useEffect(() => {
-    api.get('/auth/signup-status').then((r) => setAllowed(!!r.open)).catch(() => setAllowed(false));
+    api.get('/auth/signup-status').then((r) => { setAllowed(!!r.open); setOtp(!!r.otp); }).catch(() => setAllowed(false));
   }, []);
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setError(null);
-    try { startSession(await api.post('/auth/signup', f)); navigate('/'); } catch (err) { setError(err); } finally { setBusy(false); }
+    try {
+      // With email codes on, the first press emails a code; the second creates the organization.
+      if (otp && !sent) { setSent(await requestCode(f.email, 'signup')); return; }
+      startSession(await api.post('/auth/signup', { ...f, code }));
+      navigate('/');
+    } catch (err) { setError(err); } finally { setBusy(false); }
   };
   if (allowed === null) return <AuthShell title="Create your organization"><Spinner /></AuthShell>;
   if (!allowed) {
@@ -102,9 +204,21 @@ export function Signup() {
           <Field label="Time zone"><Input value={f.timezone} onChange={set('timezone')} /></Field>
         </div>
         <Field label="Your name" required><Input required value={f.name} onChange={set('name')} /></Field>
-        <Field label="Email" required><Input type="email" required autoComplete="email" value={f.email} onChange={set('email')} /></Field>
+        <Field label="Email" required><Input type="email" required autoComplete="email" value={f.email} disabled={!!sent} onChange={set('email')} /></Field>
         <Field label="Password" required hint="At least 8 characters"><Input type="password" required minLength={8} autoComplete="new-password" value={f.password} onChange={set('password')} /></Field>
-        <button className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Create organization'}</button>
+        {sent && (
+          <>
+            <div className="info-box small">{sent} Enter it below to confirm your email address.</div>
+            <Field label="Code from the email" required><CodeInput value={code} onChange={setCode} /></Field>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <button type="button" className="btn link small" onClick={() => { setSent(''); setCode(''); }}>Change email</button>
+              <ResendCode onResend={async () => { try { setSent(await requestCode(f.email, 'signup')); } catch (err) { setError(err); } }} />
+            </div>
+          </>
+        )}
+        <button className="btn primary" disabled={busy}>
+          {busy ? 'Please wait…' : otp && !sent ? 'Continue — verify email' : 'Create organization'}
+        </button>
         <div className="small muted center">Already have an account? <Link to="/login">Sign in</Link></div>
       </form>
     </AuthShell>

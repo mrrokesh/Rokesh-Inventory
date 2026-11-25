@@ -4,7 +4,9 @@ All of these are optional. They're set up once by an administrator in **Settings
 
 ## Email (send documents from the app)
 
-Once set up, every invoice, estimate, sales order, purchase order, credit note and challan gets an **Email** button, and invitations / password-reset links are emailed automatically.
+Email works from the first day: until you connect your own account, the app sends through its **built-in email service**, as *Your Company Name &lt;noreply@notifications.rokeshcloud.com&gt;*, and replies go to your administrator's email address. This covers invoices and other documents, invitations, password-reset codes, sign-in codes, workflow emails and scheduled reports.
+
+To send from your own address instead (recommended once you are set up), connect it as below. Once set up, every invoice, estimate, sales order, purchase order, credit note and challan gets an **Email** button, and invitations / password-reset links are emailed automatically.
 
 1. Go to **Settings → Email**.
 2. Pick your **email provider** (Gmail, Zoho Mail, Outlook) — the server details fill in for you — or choose *Other* and ask your provider for the SMTP details.

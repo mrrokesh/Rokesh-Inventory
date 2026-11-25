@@ -13,15 +13,84 @@ export async function smtpSettings(orgId) {
   return { ...s, org_name: rows[0].name, pass: decrypt(s.pass_enc) };
 }
 
-export async function isEmailConfigured(orgId) {
-  return !!(await smtpSettings(orgId));
+// ------------------------------------------------------------------ built-in sender (Rokesh Cloud Notifications)
+// Used for every organization that has not connected its own SMTP account in Settings → Email.
+
+/** The platform's Rokesh Cloud Notifications account, or null when ROKESH_NOTIFY_API_KEY is not set. */
+export function builtinMail() {
+  const key = process.env.ROKESH_NOTIFY_API_KEY;
+  if (!key) return null;
+  return {
+    key,
+    url: (process.env.ROKESH_NOTIFY_API_URL || 'https://notifications.rokeshcloud.com').replace(/\/$/, ''),
+    fromEmail: process.env.ROKESH_NOTIFY_FROM_EMAIL || 'noreply@notifications.rokeshcloud.com',
+  };
 }
 
-/** Send one email. Throws a friendly error when SMTP is not set up or the server rejects it. */
+/** Which sender this organization uses: its own SMTP account, the built-in service, or none. */
+export async function emailProvider(orgId) {
+  if (await smtpSettings(orgId)) return 'smtp';
+  return builtinMail() ? 'builtin' : null;
+}
+
+export async function isEmailConfigured(orgId) {
+  return !!(await emailProvider(orgId));
+}
+
+const addrList = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map((x) => String(x).trim()).filter(Boolean);
+// A display name safe inside `Name <email>`.
+const displayName = (s) => String(s || '').replace(/[<>"\r\n,;]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+
+async function sendBuiltin(orgId, b, { to, cc, subject, html, text, replyTo, attachments }) {
+  const { rows: [org] } = await query(
+    `SELECT o.name,
+            (SELECT u.email FROM users u JOIN roles r ON r.id = u.role_id
+              WHERE u.org_id = o.id AND r.is_admin AND u.status = 'active' ORDER BY u.id LIMIT 1) AS admin_email
+       FROM organizations o WHERE o.id = $1`,
+    [orgId],
+  );
+  const name = displayName(org?.name) || 'Rokesh Inventory';
+  const body: any = {
+    from: `${name} <${b.fromEmail}>`,
+    to: [...addrList(to), ...addrList(cc)],   // the service has no CC field; copied recipients are added to "to"
+    subject,
+  };
+  if (html) body.html = html;
+  if (text || !html) body.text = text || '';
+  const reply = replyTo || org?.admin_email;
+  if (reply) body.reply_to = reply;
+  if (attachments?.length) {
+    body.attachments = attachments.map((a) => ({
+      filename: a.filename,
+      content_type: a.contentType || 'application/octet-stream',
+      content: Buffer.isBuffer(a.content) ? a.content.toString('base64') : Buffer.from(String(a.content ?? ''), 'utf8').toString('base64'),
+    }));
+  }
+  let res;
+  try {
+    res = await fetch(`${b.url}/v1/send`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${b.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (err) {
+    throw badRequest(`Could not reach the email service: ${err.message}`);
+  }
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw badRequest(`The email service rejected the message: ${data?.error?.message || `HTTP ${res.status}`}`);
+  return data;
+}
+
+/** Send one email. Throws a friendly error when no sender is set up or the message is rejected. */
 export async function sendMail(orgId: any, opts: any) {
   const { to, cc, subject, html, text, replyTo, attachments } = opts || {};
   const s = await smtpSettings(orgId);
-  if (!s) throw badRequest('Email is not set up yet. An administrator can add the email account in Settings → Email.');
+  if (!s) {
+    const b = builtinMail();
+    if (b) return sendBuiltin(orgId, b, { to, cc, subject, html, text, replyTo, attachments });
+    throw badRequest('Email is not set up yet. An administrator can add the email account in Settings → Email.');
+  }
   const transport = nodemailer.createTransport({
     host: s.host, port: Number(s.port) || 587, secure: !!s.secure,
     auth: s.user ? { user: s.user, pass: s.pass || '' } : undefined,

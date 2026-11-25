@@ -6,7 +6,7 @@ import { badRequest } from '../../lib/errors.js';
 import { str, int, bool, email as emailV } from '../../lib/validate.js';
 import { fetchDoc } from '../../lib/documents.js';
 import { encrypt, mask } from '../../lib/secrets.js';
-import { appUrl, emailLayout, esc, logEmail, sendMail, smtpSettings } from '../../lib/mailer.js';
+import { appUrl, builtinMail, emailLayout, esc, isEmailConfigured, logEmail, sendMail, smtpSettings } from '../../lib/mailer.js';
 import { taxBreakdown } from '../../lib/gst.js';
 import { hasPermission } from '../../lib/permissions.js';
 import { DEFAULT_TEMPLATE, documentTemplate } from '../../lib/templates.js';
@@ -90,8 +90,11 @@ export function documentHtml(cfg, doc, org, extras: any = {}) {
 // ------------------------------------------------------------------ SMTP settings
 r.get('/settings', can('settings', 'view'), async (req, res) => {
   const s = await smtpSettings(req.orgId);
-  if (!s) return res.json({ configured: false });
-  res.json({ configured: true, host: s.host, port: s.port, secure: s.secure, user: s.user, from_name: s.from_name, from_email: s.from_email, password: mask(s.pass) });
+  // Without its own account the organization sends through the built-in Rokesh Cloud service.
+  const b = builtinMail();
+  const builtin = b ? { from_email: b.fromEmail } : null;
+  if (!s) return res.json({ configured: false, builtin });
+  res.json({ configured: true, builtin, host: s.host, port: s.port, secure: s.secure, user: s.user, from_name: s.from_name, from_email: s.from_email, password: mask(s.pass) });
 });
 
 r.put('/settings', requireAdmin, async (req, res) => {
@@ -191,7 +194,7 @@ r.put('/templates/:docType', requireAdmin, async (req, res) => {
 
 r.get('/compose/:entityType/:id', async (req, res) => {
   const { cfg, doc, org, contact } = await buildDocEmail(req, req.params.entityType, Number(req.params.id));
-  const configured = !!(await smtpSettings(req.orgId));
+  const configured = await isEmailConfigured(req.orgId);
   const { rows: [tpl] } = await query('SELECT subject, body FROM email_templates WHERE org_id = $1 AND doc_type = $2', [req.orgId, String(req.params.entityType)]);
   const t = tpl || defaultEmailTemplate(String(req.params.entityType));
   res.json({
@@ -236,7 +239,7 @@ r.get('/log', async (req, res) => {
 /** Email a link (invitation / password reset / portal invite) if email is configured. Returns true if sent. */
 export async function emailLink(req: any, opts: any) {
   const { to, subject, title, intro, label, url } = opts || {};
-  if (!(await smtpSettings(req.orgId)) || !to) return false;
+  if (!(await isEmailConfigured(req.orgId)) || !to) return false;
   const { rows: [org] } = await query('SELECT name FROM organizations WHERE id = $1', [req.orgId]);
   try {
     await sendMail(req.orgId, { to, subject, html: emailLayout({ orgName: org.name, title, intro, button: { label, url } }) });

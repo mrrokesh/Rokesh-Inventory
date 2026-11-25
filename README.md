@@ -44,8 +44,8 @@ docs/user-guide/     help articles, also shown in the app's Help Center
 
 Imports in the frontend use the `@/` alias for `src/` (for example `import { api } from '@/api'`).
 Styling is plain CSS with CSS variables for light/dark themes. Tailwind v4 utilities are available
-(without its CSS reset), so new code can use utility classes next to the existing ones.
-
+(without its CSS reset), so new code can use utility classes next to the existing ones.
+
 Tailwind utilities are marked `!important`, so a utility with the same name as one of our own classes
 would override it. Our `.table` and `.grow` are excluded with `@source not inline(...)` in
 `styles/responsive.css`. If you add a component class that matches a Tailwind utility name, add it there too.
@@ -140,6 +140,9 @@ it builds the frontend and the Node API serves both the website and `/api` from 
    - `APP_URL` and `CORS_ORIGIN`, both set to the service URL (`https://<id>.host.rokeshcloud.com`)
    - `SIGNUP_MODE`, `PLATFORM_ADMIN_EMAIL` / `PLATFORM_ADMIN_PASSWORD`, `SUPPORT_EMAIL` and the optional
      `PLATFORM_RAZORPAY_*` keys, as in the Render list below
+   - `ROKESH_NOTIFY_API_KEY` (secret), an API key from [Rokesh Cloud Notifications](https://notifications.rokeshcloud.com).
+     It turns on the built-in email sender and email codes (OTP) for sign-in, sign-up and password reset.
+     Optional: `ROKESH_NOTIFY_FROM_EMAIL` (default `noreply@notifications.rokeshcloud.com`, must be on a verified domain)
 5. Deploy. On the Free plan auto-deploy is off, so press **Deploy** (or ask Claude to deploy) after each push.
 
 Uploaded files (logos, attachments) are stored on the container disk and are lost when it is rebuilt.
@@ -215,7 +218,8 @@ The same guides are built into the app under **Help & Guides**, and the **?** bu
 - Serial-number and batch/expiry tracking (FIFO serials, first-expiry-first-out batches, full unit history)
 - Customer portal at `/portal/<org-slug>` (invoices, orders, quotes, shipments, statement, comments, pay online)
 - Team announcements (Settings → Announcements) and operational notifications (bell: low stock, packing, overdue, tasks)
-- Email through your own SMTP account (Settings → Email)
+- Email: a built-in sender (Rokesh Cloud Notifications) works out of the box; each organization can switch to its own SMTP account (Settings → Email)
+- Email codes (OTP): sign in without a password, confirm the email address at sign-up, and reset a forgotten password; welcome and password-changed emails
 - GST: CGST/SGST vs IGST by place of supply, HSN on documents, GSTR-1 (B2B, B2CL, B2CS, CDNR, HSN) and GSTR-3B reports
 - Integrations (Settings → Integrations): Razorpay payment links with automatic payment recording, Shiprocket booking +
   tracking, Shopify order import + stock sync; API keys and signed outbound webhooks for anything else

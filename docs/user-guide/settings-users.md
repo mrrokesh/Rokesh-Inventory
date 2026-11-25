@@ -66,9 +66,15 @@ Add each place you keep stock. One is the **Primary** warehouse – new orders u
 
 If the link is lost, press **New link**.
 
+### Signing in with an email code
+
+On the sign-in page, choose **Email code**, enter your email and press **Email me a code**. A 6-digit code arrives in a few seconds (check spam too). Type it in and press **Verify and sign in**. Codes expire after 5 minutes; **Resend code** sends a new one after 30 seconds.
+
 ### Someone forgot their password
 
-Go to **Settings → Users**, press **Password reset link** next to their name, and send them the copied link. They open it and choose a new password.
+They can reset it themselves: on the sign-in page, press **Forgot password?**, enter their email, then type the 6-digit code from the email and choose a new password. They are signed in straight away and get an email confirming the change.
+
+An administrator can also go to **Settings → Users**, press **Password reset link** next to their name, and send them the link.
 
 ## Roles: who can do what
 

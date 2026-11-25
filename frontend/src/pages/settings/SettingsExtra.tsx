@@ -41,7 +41,13 @@ export function EmailSettings() {
       <PageHead title="Email" />
       <p className="muted" style={{ marginTop: 0 }}>Connect the email account the app should send from. Invoices, estimates, orders, invitations and password-reset links are then emailed directly from the app.</p>
       <div className="card mb"><div className="card-body">
-        <div className="row mb"><Badge status={data.configured ? 'active' : 'inactive'}>{data.configured ? 'Connected' : 'Not set up'}</Badge></div>
+        <div className="row mb"><Badge status={data.configured || data.builtin ? 'active' : 'inactive'}>{data.configured ? 'Your own account' : data.builtin ? 'Built-in email service' : 'Not set up'}</Badge></div>
+        {!data.configured && data.builtin && (
+          <div className="info-box mb">
+            Emails are already working: they are sent by the built-in email service as <b>{user.org_name}</b> &lt;{data.builtin.from_email}&gt;,
+            and replies go to your administrator's email address. To send from your own address instead, connect your email account below.
+          </div>
+        )}
         {!user.is_admin && <div className="info-box mb">Only administrators can change these settings.</div>}
         <div className="grid-2">
           <Field label="Email provider">
@@ -64,7 +70,7 @@ export function EmailSettings() {
           </div>
         )}
       </div></div>
-      {data.configured && user.is_admin && (
+      {(data.configured || data.builtin) && user.is_admin && (
         <div className="card mb"><div className="card-head"><h3>Send a test email</h3></div><div className="card-body row">
           <Input type="email" value={testTo} onChange={setTestTo} />
           <button type="button" className="btn" disabled={busy} onClick={test}>Send test</button>

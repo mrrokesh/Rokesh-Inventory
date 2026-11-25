@@ -10,6 +10,7 @@ import type { DocCfg } from '@/types';
 const Login = lazy(() => import('@/pages/auth/Auth').then((m) => ({ default: m.Login })));
 const Signup = lazy(() => import('@/pages/auth/Auth').then((m) => ({ default: m.Signup })));
 const AcceptInvite = lazy(() => import('@/pages/auth/Auth').then((m) => ({ default: m.AcceptInvite })));
+const ForgotPassword = lazy(() => import('@/pages/auth/Auth').then((m) => ({ default: m.ForgotPassword })));
 const Dashboard = lazy(() => import('@/pages/dashboard/Dashboard'));
 const ItemsList = lazy(() => import('@/pages/items/ItemsList'));
 const ItemForm = lazy(() => import('@/pages/items/ItemForm'));
@@ -128,6 +129,7 @@ export default function App() {
         <Routes>
           <Route path="/signup" element={<Signup />} />
           <Route path="/invite/:token" element={<AcceptInvite />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="*" element={<Login />} />
         </Routes>
       </Suspense>
