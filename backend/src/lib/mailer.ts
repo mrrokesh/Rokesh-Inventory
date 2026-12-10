@@ -18,8 +18,13 @@ export async function smtpSettings(orgId) {
 
 /** The platform's Rokesh Cloud Notifications account, or null when ROKESH_NOTIFY_API_KEY is not set. */
 export function builtinMail() {
-  const key = process.env.ROKESH_NOTIFY_API_KEY;
+  const key = (process.env.ROKESH_NOTIFY_API_KEY || '').trim();
   if (!key) return null;
+  // Guard against Coolify saving a masked/truncated secret as the live value.
+  if (key.includes('****') || !/^ntf_(live|test)_/.test(key) || key.length < 40) {
+    console.error('ROKESH_NOTIFY_API_KEY is missing, truncated, or masked — builtin email disabled until fixed');
+    return null;
+  }
   return {
     key,
     url: (process.env.ROKESH_NOTIFY_API_URL || 'https://notifications.rokeshcloud.com').replace(/\/$/, ''),
